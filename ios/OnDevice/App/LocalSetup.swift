@@ -70,6 +70,15 @@ extension VMViewModel {
     func startLocalJIT() {
         let bridge = WinIOSBridge.shared
         guard !bridge.isJITLive, localJITTask == nil, !LocalDevicePairing.shared.isRunning else { return }
+        guard JITHelperSession.isAvailable else {
+            localSetupStatus = ""
+            requestStikDebugJIT { opened in
+                if !opened {
+                    self.localSetupStatus = "Install and set up StikDebug, then try again."
+                }
+            }
+            return
+        }
         LocalDevicePairing.shared.clearStatus()
         guard hasLocalPairingFile else {
             if #available(iOS 27.0, *), !bridge.isDebuggerAttached {

@@ -9,6 +9,15 @@ ios/deps/
 ios/*.xcodeproj
 ios/DerivedData/
 
+# Local signing assets and device pairing records
+.env
+.env.local
+*.mobileprovision
+*.provisionprofile
+*.mobiledevicepairing
+*.p12
+*.p8
+
 # App bundles & object archives
 *.ipa
 *.tipa

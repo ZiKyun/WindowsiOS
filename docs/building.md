@@ -35,6 +35,18 @@ xcrun devicectl device install app --device DEVICE_UDID \
   build/WindowsiOSLocalVPN/Build/Products/Release-iphoneos/WindowsiOSLocal.app
 ```
 
+For the optional Mac-side launch and verification scripts, find the device with `xcrun devicectl list devices` and set `WINDOWSIOS_DEVICE_ID` in your shell. Reuse the bundle ID from the signed build. The verification script also accepts `--device` and `--bundle-id`.
+
+## Build an IPA for SideStore
+
+After building the iOS dependencies and emulator library, run:
+
+```sh
+./scripts/build_windowsios_local.sh sidestore
+```
+
+The script writes an unsigned `build/Windows-iOS-<version>-SideStore.ipa`. Install it with SideStore, set up StikDebug and your local VPN, then use **Enable JIT with StikDebug** in Windows iOS. This package omits the ExtensionKit helper that affected SideStore versions skip when rewriting bundle IDs. Whether SideStore grants increased memory depends on the signing profile and SideStore version. [SideStore ExtensionKit issue](https://github.com/SideStore/SideStore/issues/1724) · [SideStore JIT setup](https://docs.sidestore.io/docs/advanced/jit)
+
 ## Prepare a Windows VM
 
 If you already have a compatible Windows iOS machine folder, import it directly. For a new machine, allow time and storage for a multi-gigabyte installer, a 32 GB virtual disk, and temporary files. The provisioner writes to `work/` and recreates `work/windows11.img`. Move any existing image you want to keep before running it.
@@ -69,7 +81,7 @@ If you already have a compatible Windows iOS machine folder, import it directly.
 
 5. Transfer `code.fd`, `vars.fd`, and `windows11.hvsparse` together and select their folder through **Import Windows Folder**. You can also import `windows11.img` in place of the sparse disk. Shut down Windows before copying a running machine. The destination in the app container is `Documents/Machines/Win11`.
 
-The upstream [optional optimizer](../scripts/optimize_windows_lite.py) produces `work/windows11_lite.img` and requires the compiled `build/opt_hive_arm64.exe` helper. It changes guest defaults, including Windows Update and antivirus settings. The steps above use the standard provisioned disk.
+The [optional optimizer](../scripts/optimize_windows_lite.py) produces `work/windows11_lite.img` and requires the compiled `build/opt_hive_arm64.exe` helper. It removes some preinstalled apps and reduces background activity while preserving the source image’s Windows Update, Defender, and SmartScreen settings. Build from the standard provisioned disk to get those defaults on an image optimized with an older script.
 
 ## Offer an in-app download
 

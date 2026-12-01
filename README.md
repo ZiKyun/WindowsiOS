@@ -53,6 +53,10 @@ You need a development-signed Windows iOS build, an iPhone or iPad on iOS or iPa
 3. **Add your Windows VM.** Use **Import Windows Folder** to select a folder containing `code.fd`, `vars.fd`, and either `windows11.hvsparse` or `windows11.img`. If you have an HTTPS manifest for a prepared VM, use **Download Windows**.
 4. **Start Windows.** The app saves the pairing record and machine files for later sessions. Shut down Windows from its Start menu before moving a disk or switching builds.
 
+### Installing with SideStore
+
+Use the `Windows-iOS-<version>-SideStore.ipa` build. It packages the app without the embedded JIT helper because SideStore can leave that helper’s bundle ID unchanged during signing. Set up StikDebug and your local VPN, then tap **Enable JIT with StikDebug** in Windows iOS. JIT availability depends on your device and OS version. [SideStore compatibility issue](https://github.com/SideStore/SideStore/issues/1724) · [SideStore JIT setup](https://docs.sidestore.io/docs/advanced/jit) · [Build the SideStore IPA](docs/building.md#build-an-ipa-for-sidestore)
+
 ### Where Windows comes from
 
 Supply your own Windows installer and prepare the VM on a Mac, or import a compatible VM you already have. The app ships without Windows media. The in-app downloader accepts a [manifest for a prepared VM](docs/building.md#offer-an-in-app-download), and the provisioning script expects the [Windows 11 24H2 Arm64 retail ESD](docs/building.md#prepare-a-windows-vm).

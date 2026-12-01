@@ -11,6 +11,7 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <os/lock.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 
 static WinIOSBridge *s_shared_bridge = nil;
@@ -26,6 +27,7 @@ static WinIOSBridge *s_shared_bridge = nil;
     uint64_t _configuredRamMB;
     int _configuredCPUs;
     CAMetalLayer *__weak _pendingLayer;
+    _Atomic BOOL _displaySuspended;
     uint64_t _diagTickCount;
     uint64_t _lastMachTicks;
     uint64_t _lastWfiTicks;
@@ -48,6 +50,16 @@ static void vm_exit_trampoline(int reason) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [s_shared_bridge handleVMExitWithReason:r];
     });
+}
+
+static unsigned display_frame_limit(NSProcessInfoThermalState state, BOOL lowPowerMode) {
+    switch (state) {
+        case NSProcessInfoThermalStateNominal: return lowPowerMode ? 30 : 60;
+        case NSProcessInfoThermalStateFair: return lowPowerMode ? 30 : 45;
+        case NSProcessInfoThermalStateSerious: return 30;
+        case NSProcessInfoThermalStateCritical: return 15;
+        default: return 30;
+    }
 }
 
 typedef struct UnpackCtx {
@@ -80,6 +92,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 - (instancetype)init {
     if ((self = [super init])) {
         _vmStatus = @"Idle";
+        atomic_init(&_displaySuspended, NO);
         _metricsLock = OS_UNFAIR_LOCK_INIT;
         _screenSizePts = CGSizeZero;
         _screenScale = 3.0;
@@ -93,7 +106,11 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserver:self selector:@selector(onAppBackgroundOrTerminate:) name:UIApplicationDidEnterBackgroundNotification object:nil];
         [nc addObserver:self selector:@selector(onAppBackgroundOrTerminate:) name:UIApplicationWillTerminateNotification object:nil];
+        [nc addObserver:self selector:@selector(onAppBecameActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
+        [nc addObserver:self selector:@selector(onPowerStateChanged:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+        [nc addObserver:self selector:@selector(onPowerStateChanged:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(onAudioInterruption:) name:AVAudioSessionInterruptionNotification object:nil];
+        [self onPowerStateChanged:nil];
     }
     return self;
 }
@@ -135,11 +152,28 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (void)onAppBackgroundOrTerminate:(NSNotification *)note {
     (void)note;
+    _displaySuspended = YES;
     if (_vmRunning) {
+        hv_winvm_set_display_layer(NULL);
         dispatch_async(_diagQueue, ^{
             hv_winvm_flush_disks();
         });
     }
+}
+
+- (void)onAppBecameActive:(NSNotification *)note {
+    (void)note;
+    [self onPowerStateChanged:nil];
+    if (_displaySuspended) {
+        _displaySuspended = NO;
+        [self bindMetalLayer:_pendingLayer];
+    }
+}
+
+- (void)onPowerStateChanged:(nullable NSNotification *)note {
+    (void)note;
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+    hv_winvm_set_display_frame_limit(display_frame_limit(process.thermalState, process.lowPowerModeEnabled));
 }
 
 - (void)notifyChanged {
@@ -309,7 +343,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (void)bindMetalLayer:(nullable CAMetalLayer *)layer {
     _pendingLayer = layer;
-    if (_vmRunning) {
+    if (_vmRunning && !_displaySuspended) {
         hv_winvm_set_display_layer((__bridge void *)layer);
     }
 }
@@ -451,7 +485,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     }
 
     CAMetalLayer *layer = _pendingLayer;
-    if (layer) {
+    if (layer && !_displaySuspended) {
         hv_winvm_set_display_layer((__bridge void *)layer);
     }
 
@@ -502,8 +536,11 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         if ((_diagTickCount % 4u) == 0u) {
             hv_winvm_flush_disks();
         }
+        NSProcessInfo *process = [NSProcessInfo processInfo];
         double uptime = CFAbsoluteTimeGetCurrent() - _bootStartTime;
-        if (uptime <= 240.0 || getenv("WINIOS_ALWAYS_SCREENSHOT") != NULL) {
+        BOOL captureBootScreen = !_displaySuspended && uptime <= 240.0 && (_diagTickCount % 4u) == 1u &&
+            process.thermalState < NSProcessInfoThermalStateSerious && !process.lowPowerModeEnabled;
+        if (captureBootScreen || getenv("WINIOS_ALWAYS_SCREENSHOT") != NULL) {
             NSString *docs = [self documentsPath];
             NSString *tmpPng = [docs stringByAppendingPathComponent:@"latest_screen.png.tmp"];
             NSString *dstPng = [docs stringByAppendingPathComponent:@"latest_screen.png"];
@@ -550,6 +587,9 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     double hingeDeg = _hingeAngleDegrees;
     os_unfair_lock_unlock(&_metricsLock);
 
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+    NSProcessInfoThermalState thermalState = process.thermalState;
+    BOOL lowPowerMode = process.lowPowerModeEnabled;
     NSString *txt = [NSString stringWithFormat:
         @"vm_running: %@\n"
         @"vm_status: %@\n"
@@ -563,6 +603,9 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         @"jit_cap_mb: %.0f\n"
         @"jit_full_flushes: %llu\n"
         @"wfi_idle_pct: %.1f\n"
+        @"thermal_state: %ld\n"
+        @"low_power_mode: %d\n"
+        @"display_limit_hz: %u\n"
         @"fb_size: %ux%u\n"
         @"frames_presented: %llu\n"
         @"usb_kbd_ready: %d\n"
@@ -585,6 +628,9 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         (double)jitCapBytes / (1024.0 * 1024.0),
         jitFullFlushes,
         wfiIdlePct,
+        (long)thermalState,
+        lowPowerMode,
+        display_frame_limit(thermalState, lowPowerMode),
         w, h,
         frames,
         kbdReady,
@@ -600,6 +646,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (void)handleVMExitWithReason:(NSString *)reason {
     _vmRunning = NO;
+    hv_winvm_set_display_layer(NULL);
     [self stopDiagTimer];
     [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
     _vmStatus = [NSString stringWithFormat:@"Stopped (%@)", reason];

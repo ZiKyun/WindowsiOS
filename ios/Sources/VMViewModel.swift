@@ -257,15 +257,17 @@ final class VMViewModel: ObservableObject {
         let b = WinIOSBridge.shared
         #if WINDOWSIOS_ON_DEVICE
         guard localJITTask == nil else { return }
+        let usesExternalDebugger = !JITHelperSession.isAvailable
         #else
-        if !b.isJITLive && b.isDebuggerAttached {
+        let usesExternalDebugger = true
+        #endif
+        if usesExternalDebugger && !b.isJITLive && b.isDebuggerAttached {
             _ = b.tryAcquireJIT(true)
         }
-        #endif
         syncFromBridge()
         bootProvisionedMachineIfReady()
         #if WINDOWSIOS_ON_DEVICE
-        if !b.isJITLive && !didTryLocalJIT && hasLocalPairingFile &&
+        if !usesExternalDebugger && !b.isJITLive && !didTryLocalJIT && hasLocalPairingFile &&
             !awaitingLocalVPN && UIApplication.shared.applicationState == .active {
             startLocalJIT()
         }
@@ -287,8 +289,11 @@ final class VMViewModel: ObservableObject {
         syncFromBridge()
     }
 
-    func requestStikDebugJIT() {
-        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+    func requestStikDebugJIT(completion: ((Bool) -> Void)? = nil) {
+        guard let bundleID = Bundle.main.bundleIdentifier else {
+            completion?(false)
+            return
+        }
         var urlStr = "stikjit://enable-jit?bundle-id=\(bundleID)&pid=\(getpid())"
         if let scriptPath = Bundle.main.path(forResource: "henge-jit", ofType: "js"),
            let script = try? String(contentsOfFile: scriptPath, encoding: .utf8),
@@ -302,7 +307,9 @@ final class VMViewModel: ObservableObject {
             }
         }
         if let url = URL(string: urlStr) {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            UIApplication.shared.open(url, options: [:], completionHandler: completion)
+        } else {
+            completion?(false)
         }
     }
 }

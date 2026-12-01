@@ -6,7 +6,7 @@ Security reports are reviewed against the current default branch and the latest 
 
 ## Report a vulnerability
 
-Use GitHub’s [private vulnerability report form](https://github.com/ibuhs/WindowsiOS/security/advisories/new) when it is available. If the form is unavailable, ask the maintainers for a private contact channel in an [issue](https://github.com/ibuhs/WindowsiOS/issues/new) and wait for a reply before sharing technical details.
+Send security reports through GitHub’s [private vulnerability report form](https://github.com/ibuhs/WindowsiOS/security/advisories/new). If the form is unavailable, contact a maintainer privately before sharing technical details.
 
 Reports can cover security issues in Windows iOS, including pairing-record handling, the embedded tunnel, machine downloads and imports, and file sharing between iOS and Windows.
 

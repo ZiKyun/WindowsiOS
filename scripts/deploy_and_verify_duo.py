@@ -1,10 +1,11 @@
 #!/opt/homebrew/bin/python3
 """
-End-to-end post-OOBE verification, sparse packing, iPhone Duo staging/transfer,
+End-to-end post-OOBE verification, sparse packing, iPhone or iPad staging/transfer,
 TXM JIT + 4096 MiB RAM launch, and live Windows 11 Pro 24H2 ARM64 Desktop capture
-on Ammaar's physical foldable iPhone Duo (00008160-001C30141EC00036).
+on a selected iPhone or iPad.
 """
 
+import argparse
 import os
 import shutil
 import struct
@@ -19,8 +20,7 @@ WINVM = ROOT / "build" / "winvm"
 HVSPARSE = ROOT / "build" / "hvsparse"
 LAUNCH_DUO = ROOT / "scripts" / "launch_on_duo.sh"
 
-UDID = "00008160-001C30141EC00036"
-BUNDLE_ID = "com.kc.ibuhs.windowsios"
+DEFAULT_BUNDLE_ID = "com.kc.ibuhs.windowsios"
 
 CODE_FD = WORK / "code.fd"
 VARS_CLEAN = WORK / "vars_clean.fd"
@@ -236,8 +236,8 @@ def pack_sparse_image():
     log(f"  Packed {WIN_SPARSE.name}: {sz_gb:.2f} GiB")
 
 
-def copy_to_iphone_duo(only_sparse: bool = False):
-    log(f"Step 4: Copying machine files to iPhone Duo ({UDID})...")
+def copy_to_iphone_duo(device: str, bundle_id: str, only_sparse: bool = False):
+    log(f"Step 4: Copying machine files to iPhone or iPad ({device})...")
     transfers = [
         (WIN_SPARSE, "Documents/Machines/Win11/windows11.hvsparse"),
     ]
@@ -253,9 +253,9 @@ def copy_to_iphone_duo(only_sparse: bool = False):
             r = subprocess.run(
                 [
                     "xcrun", "devicectl", "device", "copy", "to",
-                    "--device", UDID,
+                    "--device", device,
                     "--domain-type", "appDataContainer",
-                    "--domain-identifier", BUNDLE_ID,
+                    "--domain-identifier", bundle_id,
                     "--source", str(src),
                     "--destination", dst,
                 ],
@@ -269,17 +269,17 @@ def copy_to_iphone_duo(only_sparse: bool = False):
                 break
             log(f"  Copy attempt {attempt} failed for {src.name}: {r.stderr.strip() or r.stdout.strip()}")
             if attempt == 4:
-                raise RuntimeError(f"Failed to copy {src} to iPhone Duo")
+                raise RuntimeError(f"Failed to copy {src} to iPhone or iPad")
             time.sleep(3)
 
 
-def pull_duo_file(remote_rel: str, local_dst: Path) -> bool:
+def pull_duo_file(device: str, bundle_id: str, remote_rel: str, local_dst: Path) -> bool:
     r = subprocess.run(
         [
             "xcrun", "devicectl", "device", "copy", "from",
-            "--device", UDID,
+            "--device", device,
             "--domain-type", "appDataContainer",
-            "--domain-identifier", BUNDLE_ID,
+            "--domain-identifier", bundle_id,
             "--source", remote_rel,
             "--destination", str(local_dst),
         ],
@@ -289,10 +289,10 @@ def pull_duo_file(remote_rel: str, local_dst: Path) -> bool:
     return r.returncode == 0
 
 
-def launch_and_verify_on_duo():
-    log("Step 5: Launching WindowsiOS on iPhone Duo with 256 MiB TXM JIT + 4096 MiB RAM...")
+def launch_and_verify_on_duo(device: str, bundle_id: str):
+    log("Step 5: Launching WindowsiOS on iPhone or iPad with 256 MiB TXM JIT + 4096 MiB RAM...")
     for attempt in range(1, 4):
-        r = run(["bash", str(LAUNCH_DUO), UDID, BUNDLE_ID], check=False)
+        r = run(["bash", str(LAUNCH_DUO), device, bundle_id], check=False)
         if r.returncode == 0:
             break
         log(f"  launch_on_duo.sh attempt {attempt} exited with {r.returncode}; retrying in 3s...")
@@ -300,7 +300,7 @@ def launch_and_verify_on_duo():
             raise RuntimeError(f"launch_on_duo.sh failed after 3 attempts (rc={r.returncode})")
         time.sleep(3)
 
-    log("Step 6: Monitoring sparse NVMe unpack & Windows 11 Pro ARM64 boot on iPhone Duo...")
+    log("Step 6: Monitoring sparse NVMe unpack & Windows 11 Pro ARM64 boot on iPhone or iPad...")
     t0 = time.time()
     desktop_hits = 0
     while True:
@@ -308,7 +308,7 @@ def launch_and_verify_on_duo():
         elapsed = int(time.time() - t0)
         DUO_STATUS_TXT.unlink(missing_ok=True)
         status_line = "status unavailable"
-        if pull_duo_file("Documents/boot_status.txt", DUO_STATUS_TXT):
+        if pull_duo_file(device, bundle_id, "Documents/boot_status.txt", DUO_STATUS_TXT):
             kv = {}
             for line in DUO_STATUS_TXT.read_text(errors="replace").splitlines():
                 if ":" in line:
@@ -325,7 +325,7 @@ def launch_and_verify_on_duo():
         tmp_png.unlink(missing_ok=True)
         desk_info = "no latest_screen.png yet"
         is_desk = False
-        if pull_duo_file("Documents/latest_screen.png", tmp_png) and tmp_png.exists():
+        if pull_duo_file(device, bundle_id, "Documents/latest_screen.png", tmp_png) and tmp_png.exists():
             shutil.copyfile(tmp_png, DUO_DESKTOP_PNG)
             tmp_png.unlink(missing_ok=True)
             is_desk, desk_info = analyze_png_is_desktop(DUO_DESKTOP_PNG)
@@ -335,22 +335,33 @@ def launch_and_verify_on_duo():
         if is_desk:
             desktop_hits += 1
             if desktop_hits >= 4:
-                log("SUCCESS: Live Windows 11 Pro 24H2 ARM64 Desktop confirmed on Ammaar's iPhone Duo!")
+                log("SUCCESS: Live Windows 11 Pro 24H2 ARM64 Desktop confirmed on the selected device!")
                 return
 
         if elapsed > 1800:
-            raise TimeoutError("iPhone Duo unpack + Windows 11 Desktop boot exceeded 1800s")
+            raise TimeoutError("iPhone or iPad unpack + Windows 11 Desktop boot exceeded 1800s")
 
 
 def main():
-    if "--skip-mac-verify" not in sys.argv:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", default=os.environ.get("WINDOWSIOS_DEVICE_ID"))
+    parser.add_argument("--bundle-id", default=os.environ.get("WINDOWSIOS_LOCAL_BUNDLE_ID") or DEFAULT_BUNDLE_ID)
+    parser.add_argument("--skip-mac-verify", action="store_true")
+    parser.add_argument("--skip-pack", action="store_true")
+    parser.add_argument("--skip-copy", action="store_true")
+    parser.add_argument("--only-sparse", action="store_true")
+    args = parser.parse_args()
+    if not args.device:
+        parser.error("pass --device or set WINDOWSIOS_DEVICE_ID")
+
+    if not args.skip_mac_verify:
         wait_for_oobe_completion()
         verify_mac_clean_desktop()
-    if "--skip-pack" not in sys.argv:
+    if not args.skip_pack:
         pack_sparse_image()
-    if "--skip-copy" not in sys.argv:
-        copy_to_iphone_duo(only_sparse=("--only-sparse" in sys.argv))
-    launch_and_verify_on_duo()
+    if not args.skip_copy:
+        copy_to_iphone_duo(args.device, args.bundle_id, only_sparse=args.only_sparse)
+    launch_and_verify_on_duo(args.device, args.bundle_id)
 
 
 if __name__ == "__main__":

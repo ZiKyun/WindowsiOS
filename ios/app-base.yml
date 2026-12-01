@@ -6,7 +6,6 @@ options:
 
 settings:
   base:
-    DEVELOPMENT_TEAM: 2ZFXP6CM2U
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: "Apple Development"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"

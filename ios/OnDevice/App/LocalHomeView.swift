@@ -161,26 +161,33 @@ struct LocalHomeView: View {
             }
 
             VStack(spacing: 0) {
-                if #available(iOS 27.0, *) {
-                    connectionRow("iphone.gen3", vm.hasLocalPairingFile ? "Pair Again" : "Pair This Device",
-                                  subtitle: "Approve in Developer Mode", action: vm.pairThisDevice)
-                        .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isVMRunning)
+                if JITHelperSession.isAvailable {
+                    if #available(iOS 27.0, *) {
+                        connectionRow("iphone.gen3", vm.hasLocalPairingFile ? "Pair Again" : "Pair This Device",
+                                      subtitle: "Approve in Developer Mode", action: vm.pairThisDevice)
+                            .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isVMRunning)
+                        rowDivider
+                    }
+                    connectionRow("bolt", vm.isJITLive ? "JIT Enabled" : "Enable JIT",
+                                  subtitle: vm.isJITLive ? "Ready for this app session" : nil,
+                                  indicator: vm.isJITLive ? "checkmark" : "chevron.right", action: vm.startLocalJIT)
+                        .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isJITLive)
                     rowDivider
+                    connectionRow("doc", "Pairing Record", subtitle: vm.hasLocalPairingFile ? "Saved" : "Import from Files") {
+                        choose(.pairing)
+                    }
+                    .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isVMRunning)
+                    #if !WINDOWSIOS_EMBEDDED_VPN
+                    rowDivider
+                    connectionRow("network", "Connect LocalDevVPN", indicator: "arrow.up.forward", action: vm.connectLocalDevVPN)
+                        .disabled(pairing.isRunning || vm.localJITTask != nil)
+                    #endif
+                } else {
+                    connectionRow("bolt", vm.isJITLive ? "JIT Enabled" : "Enable JIT with StikDebug",
+                                  subtitle: vm.isJITLive ? "Ready for this app session" : "Set up StikDebug and connect your local VPN first.",
+                                  indicator: vm.isJITLive ? "checkmark" : "arrow.up.forward", action: vm.startLocalJIT)
+                        .disabled(vm.isJITLive)
                 }
-                connectionRow("bolt", vm.isJITLive ? "JIT Enabled" : "Enable JIT",
-                              subtitle: vm.isJITLive ? "Ready for this app session" : nil,
-                              indicator: vm.isJITLive ? "checkmark" : "chevron.right", action: vm.startLocalJIT)
-                    .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isJITLive)
-                rowDivider
-                connectionRow("doc", "Pairing Record", subtitle: vm.hasLocalPairingFile ? "Saved" : "Import from Files") {
-                    choose(.pairing)
-                }
-                .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isVMRunning)
-                #if !WINDOWSIOS_EMBEDDED_VPN
-                rowDivider
-                connectionRow("network", "Connect LocalDevVPN", indicator: "arrow.up.forward", action: vm.connectLocalDevVPN)
-                    .disabled(pairing.isRunning || vm.localJITTask != nil)
-                #endif
             }
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
 

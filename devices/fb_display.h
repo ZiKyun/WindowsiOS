@@ -55,7 +55,8 @@ void hv_fb_display_set_cursor(HvFbDisplay *fb, uint32_t x, uint32_t y,
 void hv_fb_display_move_cursor(HvFbDisplay *fb, uint32_t x, uint32_t y);
 
 /* Metal layer presentation & PNG screenshot helpers (implemented in devices/fb_metal.m) */
-void hv_fb_metal_set_layer(HvFbDisplay *fb, void *ca_metal_layer);
+void hv_fb_metal_set_layer(HvFbDisplay *fb, void *ca_metal_layer, unsigned frame_limit);
+void hv_fb_metal_set_frame_limit(HvFbDisplay *fb, unsigned frame_limit);
 uint64_t hv_fb_metal_frames(HvFbDisplay *fb);
 int hv_fb_save_png(HvFbDisplay *fb, const char *path);
 

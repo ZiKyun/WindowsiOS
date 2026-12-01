@@ -6,10 +6,7 @@ from `work/windows11.img` using offline WinPE DISM + offline Registry Hive surge
 
 Eliminates:
   - 35+ inbox UWP consumer bloat apps + Widgets WebView2 (`Client.WebExperience`)
-  - Windows Defender real-time AV (`MsMpEng.exe`, `WdFilter.sys`, `Sense`, `SecurityHealthService`)
-  - Windows Update / Store background auto-updaters (`TiWorker.exe`, `UsoSvc`, `wuauserv`, `DoSvc`)
   - `SysMain` (Superfetch), `WSearch` (`SearchIndexer.exe`), `DiagTrack` telemetry, `CompatTelRunner`, `WinSAT`
-  - KVA Shadow & Spectre MMU page-table trampolines (`FeatureSettingsOverride=3`)
   - CPU-rendered `dwm.exe` Mica/Acrylic Gaussian blur & window/taskbar animations (keeps ClearType crisp fonts!)
   - Edge background prelaunch, Bing Search WebView2, OneDrive auto-setup, stale multi-GB pagefile/hiberfil
 """
@@ -34,10 +31,8 @@ PE_VARS = WORK / "_opt_pe_vars.fd"
 
 OPT_SYS_REG = r"""Windows Registry Editor Version 5.00
 
-; --- Memory Management: Disable KVA Shadow / Spectre MMU overhead & Executive Paging ---
+; --- Memory Management: Keep the executive in memory ---
 [HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Control\Session Manager\Memory Management]
-"FeatureSettingsOverride"=dword:00000003
-"FeatureSettingsOverrideMask"=dword:00000003
 "DisablePagingExecutive"=dword:00000001
 
 ; --- Snappy Foreground UI Quantum Boost ---
@@ -48,30 +43,6 @@ OPT_SYS_REG = r"""Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Control\Power]
 "HibernateEnabled"=dword:00000000
 "HibernateEnabledDefault"=dword:00000000
-
-; --- Disable Windows Defender & Filter Drivers (saves ~350 MB RAM + 35% CPU) ---
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WinDefend]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WdNisSvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WdNisDrv]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WdFilter]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WdBoot]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\Sense]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\SecurityHealthService]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\wscsvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\MDCoreSvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\webthreatdefsvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\webthreatdefusersvc]
-"Start"=dword:00000004
 
 ; --- Disable Background CPU / RAM / Disk Hogs ---
 [HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\SysMain]
@@ -103,16 +74,6 @@ OPT_SYS_REG = r"""Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WbioSrvc]
 "Start"=dword:00000004
 
-; --- Disable Background Windows Update & Delivery Optimization ---
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\wuauserv]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\UsoSvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\WaaSMedicSvc]
-"Start"=dword:00000004
-[HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\DoSvc]
-"Start"=dword:00000004
-
 ; --- Disable Xbox Background Services ---
 [HKEY_LOCAL_MACHINE\OFFSYS\ControlSet001\Services\XblAuthManager]
 "Start"=dword:00000004
@@ -125,32 +86,6 @@ OPT_SYS_REG = r"""Windows Registry Editor Version 5.00
 """
 
 OPT_SOFT_REG = r"""Windows Registry Editor Version 5.00
-
-; --- Windows Defender Group Policies ---
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows Defender]
-"DisableAntiSpyware"=dword:00000001
-"DisableRoutinelyTakingAction"=dword:00000001
-
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows Defender\Real-Time Protection]
-"DisableRealtimeMonitoring"=dword:00000001
-"DisableBehaviorMonitoring"=dword:00000001
-"DisableOnAccessProtection"=dword:00000001
-"DisableScanOnRealtimeEnable"=dword:00000001
-
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows Defender\Spynet]
-"SpynetReporting"=dword:00000000
-"SubmitSamplesConsent"=dword:00000002
-
-[HKEY_LOCAL_MACHINE\OFFSOFT\Microsoft\Windows Defender\Features]
-"TamperProtection"=dword:00000000
-
-; --- Windows Update & Store Auto-Download Off ---
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows\WindowsUpdate\AU]
-"NoAutoUpdate"=dword:00000001
-"AUOptions"=dword:00000002
-
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\WindowsStore]
-"AutoDownload"=dword:00000002
 
 ; --- Disable Cloud Content, Consumer App Silent Installs, Widgets, Copilot, Telemetry ---
 [HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows\CloudContent]
@@ -171,25 +106,14 @@ OPT_SOFT_REG = r"""Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows\Explorer]
 "DisableSearchBoxSuggestions"=dword:00000001
 
-[HKEY_LOCAL_MACHINE\OFFSOFT\Microsoft\Windows\CurrentVersion\Explorer]
-"SmartScreenEnabled"="Off"
-
-[HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Windows\System]
-"EnableSmartScreen"=dword:00000000
-
 ; --- Prevent Microsoft Edge from Pre-Spawning Background WebView Processes ---
 [HKEY_LOCAL_MACHINE\OFFSOFT\Policies\Microsoft\Edge]
 "StartupBoostEnabled"=dword:00000000
 "BackgroundModeEnabled"=dword:00000000
 "HubsSidebarEnabled"=dword:00000000
 
-; --- Disable Automatic Idle Maintenance Tasks ---
-[HKEY_LOCAL_MACHINE\OFFSOFT\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance]
-"MaintenanceDisabled"=dword:00000001
-
 ; --- Remove Startup Tray Bloat ---
 [HKEY_LOCAL_MACHINE\OFFSOFT\Microsoft\Windows\CurrentVersion\Run]
-"SecurityHealth"=-
 "OneDriveSetup"=-
 """
 

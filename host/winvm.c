@@ -23,6 +23,8 @@
 static HvMachine m;
 static HvCpu cpus[HV_MAX_CPUS];
 static pthread_t sec_threads[HV_MAX_CPUS];
+static pthread_t kicker;
+static int kicker_started;
 static int ncpus = 1;
 static HvWinVirt board;
 static HvDisk disk0 = {.fd = -1};
@@ -34,6 +36,7 @@ static _Atomic int stop_requested;
 static os_unfair_lock display_lock = OS_UNFAIR_LOCK_INIT;
 static CFTypeRef display_layer;
 static int display_layer_set;
+static unsigned display_frame_limit = 60;
 static _Atomic(HvFbDisplay *) display_fb;
 
 static void (*exit_cb)(int reason);
@@ -116,9 +119,20 @@ void hv_winvm_set_display_layer(void *layer) {
     display_layer = retained;
     display_layer_set = 1;
     HvFbDisplay *fb = atomic_load_explicit(&display_fb, memory_order_acquire);
-    if (fb) hv_fb_metal_set_layer(fb, layer);
+    if (fb) hv_fb_metal_set_layer(fb, layer, display_frame_limit);
     os_unfair_lock_unlock(&display_lock);
     if (previous) CFRelease(previous);
+}
+
+void hv_winvm_set_display_frame_limit(unsigned fps) {
+    if (fps == 0 || fps > 60) return;
+    os_unfair_lock_lock(&display_lock);
+    if (display_frame_limit != fps) {
+        display_frame_limit = fps;
+        HvFbDisplay *fb = atomic_load_explicit(&display_fb, memory_order_acquire);
+        hv_fb_metal_set_frame_limit(fb, fps);
+    }
+    os_unfair_lock_unlock(&display_lock);
 }
 
 int hv_winvm_display_size(uint32_t *w, uint32_t *h) {
@@ -207,7 +221,7 @@ int hv_winvm_create(const HvWinVmConfig *c, char *err, size_t errlen) {
     board.poll = board_poll;
 
     os_unfair_lock_lock(&display_lock);
-    if (display_layer_set && board.fb) hv_fb_metal_set_layer(board.fb, (void *)display_layer);
+    if (display_layer_set && board.fb) hv_fb_metal_set_layer(board.fb, (void *)display_layer, display_frame_limit);
     atomic_store_explicit(&display_fb, board.fb, memory_order_release);
     os_unfair_lock_unlock(&display_lock);
 
@@ -216,11 +230,21 @@ int hv_winvm_create(const HvWinVmConfig *c, char *err, size_t errlen) {
 
 static void *kicker_thread(void *unused) {
     (void)unused;
-    while (!atomic_load_explicit(&stop_requested, memory_order_relaxed)) {
 #if TARGET_OS_IPHONE
-        usleep(2500);
+    useconds_t interval = 2500;
 #else
-        usleep(1000);
+    useconds_t interval = 1000;
+#endif
+    while (!atomic_load_explicit(&stop_requested, memory_order_relaxed)) {
+        usleep(interval);
+        if (atomic_load_explicit(&stop_requested, memory_order_relaxed)) break;
+#if TARGET_OS_IPHONE
+        // Parked CPUs wait on their timer deadlines and are signalled by device interrupts.
+        int active = 0;
+        for (int i = 0; i < ncpus && !active; i++)
+            active = __atomic_load_n(&m.percpu[i].active, __ATOMIC_RELAXED);
+        interval = active ? 2500 : 10000;
+        if (!active) continue;
 #endif
         hv_machine_kick_all(&m);
     }
@@ -311,6 +335,11 @@ int hv_winvm_run_cpu0(void) {
             spawn_secondaries();
             continue;
         }
+        atomic_store(&stop_requested, 1);
+        if (kicker_started) {
+            pthread_join(kicker, NULL);
+            kicker_started = 0;
+        }
         return r;
     }
 }
@@ -332,9 +361,7 @@ static void *cpu0_thread(void *unused) {
 void hv_winvm_start(int spawn_cpu0, void (*on_exit)(int reason)) {
     exit_cb = on_exit;
     spawn_secondaries();
-    pthread_t kt;
-    pthread_create(&kt, NULL, kicker_thread, NULL);
-    pthread_detach(kt);
+    kicker_started = pthread_create(&kicker, NULL, kicker_thread, NULL) == 0;
     if (spawn_cpu0) {
         pthread_attr_t attr;
         pthread_attr_init(&attr);

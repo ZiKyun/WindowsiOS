@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""
-Launch WindowsiOS (`com.kc.ibuhs.windowsios`) on Ammaar's physical iPhone Duo
-(`00008160-001C30141EC00036`), service the iOS 26/27 TXM BreakpointJIT traps
-(`brk #0x69` probe, `brk #0xf00d` RX allocation + 16 KiB page blessing + clean detach),
-and let Windows 11 ARM64 run natively at full speed with zero debugger attached.
-"""
+"""Launch Windows iOS on a selected development device and service its JIT setup."""
 
 import argparse
 import json
@@ -24,7 +19,6 @@ import lldb  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work"
-DEFAULT_UDID = "00008160-001C30141EC00036"
 DEFAULT_BUNDLE_ID = "com.kc.ibuhs.windowsios"
 
 
@@ -80,9 +74,11 @@ def bless_txm_region(debugger, process, rx_addr: int, size: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--device", default=DEFAULT_UDID)
-    ap.add_argument("--bundle-id", default=DEFAULT_BUNDLE_ID)
+    ap.add_argument("--device", default=os.environ.get("WINDOWSIOS_DEVICE_ID"))
+    ap.add_argument("--bundle-id", default=os.environ.get("WINDOWSIOS_LOCAL_BUNDLE_ID") or DEFAULT_BUNDLE_ID)
     args = ap.parse_args()
+    if not args.device:
+        ap.error("pass --device or set WINDOWSIOS_DEVICE_ID")
 
     WORK.mkdir(parents=True, exist_ok=True)
     launch_json = WORK / "duo_launch.json"
@@ -111,7 +107,7 @@ def main():
     pid = info["result"]["process"]["processIdentifier"]
     core_device_id = (
         info.get("result", {}).get("device", {}).get("identifier")
-        or "38A7538F-AC6B-5AA7-A0CC-04215444146A"
+        or args.device
     )
     print(f"[duo] Launched stopped PID = {pid} on CoreDevice {core_device_id}; attaching LLDB...", flush=True)
 

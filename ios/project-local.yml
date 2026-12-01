@@ -4,8 +4,8 @@ include: app-base.yml
 settings:
   base:
     WINDOWSIOS_LOCAL_BUNDLE_ID: com.kc.ibuhs.windowsios.local
-    MARKETING_VERSION: "1.14"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "1.15"
+    CURRENT_PROJECT_VERSION: "16"
 
 targets:
   WindowsiOSLocal:

@@ -2,9 +2,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-UDID="${1:-00008160-001C30141EC00036}"
-BUNDLE_ID="${2:-com.kc.ibuhs.windowsios}"
+UDID="${1:-${WINDOWSIOS_DEVICE_ID:-}}"
+BUNDLE_ID="${2:-${WINDOWSIOS_LOCAL_BUNDLE_ID:-com.kc.ibuhs.windowsios}}"
 LAUNCH_JSON="$ROOT/work/duo_launch.json"
+
+if [[ -z "$UDID" ]]; then
+    echo "Usage: $0 <device-id> [bundle-id], or set WINDOWSIOS_DEVICE_ID." >&2
+    exit 2
+fi
 
 mkdir -p "$ROOT/work"
 rm -f "$LAUNCH_JSON"
@@ -30,13 +35,18 @@ for attempt in 1 2 3 4 5; do
     sleep 2
 done
 
-read -r PID CORE_ID < <(/opt/homebrew/bin/python3 -c "
+launch_info="$(python3 - "$LAUNCH_JSON" "$UDID" <<'LAUNCH_INFO'
 import json
-d = json.load(open('$LAUNCH_JSON'))
-pid = d['result']['process']['processIdentifier']
-cid = d.get('result', {}).get('device', {}).get('identifier') or '38A7538F-AC6B-5AA7-A0CC-04215444146A'
-print(pid, cid)
-")
+import sys
+
+with open(sys.argv[1]) as launch_file:
+    result = json.load(launch_file)["result"]
+pid = result["process"]["processIdentifier"]
+device = result.get("device", {}).get("identifier") or sys.argv[2]
+print(pid, device)
+LAUNCH_INFO
+)"
+read -r PID CORE_ID <<< "$launch_info"
 
 echo "[duo] Attaching LLDB to PID=$PID on CoreDevice=$CORE_ID..."
 sleep 1

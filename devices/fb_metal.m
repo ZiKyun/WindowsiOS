@@ -44,6 +44,9 @@ static NSString *const kFbShaderSource =
     id<MTLTexture> texture;
     uint32_t texW, texH;
     dispatch_source_t timer;
+    unsigned frameLimit;
+    unsigned timerRate;
+    CFTimeInterval lastFrameTime;
     _Atomic(uint64_t) framesPresented;
     uint64_t lastHash;
     BOOL lastFrameWasScanout;
@@ -51,7 +54,8 @@ static NSString *const kFbShaderSource =
     BOOL lastFillsDisplay;
 }
 - (instancetype)initWithDisplay:(HvFbDisplay *)display;
-- (void)setTargetLayer:(CAMetalLayer *)newLayer;
+- (void)setTargetLayer:(CAMetalLayer *)newLayer frameLimit:(unsigned)limit;
+- (void)setFrameLimit:(unsigned)limit;
 - (void)tick;
 @end
 
@@ -78,11 +82,37 @@ static NSString *const kFbShaderSource =
     return self;
 }
 
-- (void)setTargetLayer:(CAMetalLayer *)newLayer {
+- (void)updateTimerRate:(unsigned)rate {
+    // The caller holds the presenter lock.
+    if (!timer || rate == timerRate) return;
+    timerRate = rate;
+    uint64_t interval = NSEC_PER_SEC / rate;
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, interval, interval / 8);
+}
+
+- (void)backOffWhenIdle {
+#if TARGET_OS_IPHONE
+    unsigned idleRate = MIN(frameLimit, frameLimit > 30 ? 30 : 15);
+    if (timerRate != idleRate && CACurrentMediaTime() - lastFrameTime >= 1.0) {
+        [self updateTimerRate:idleRate];
+    }
+#endif
+}
+
+- (void)setFrameLimit:(unsigned)limit {
+    os_unfair_lock_lock(&lock);
+    frameLimit = limit;
+    [self updateTimerRate:limit];
+    os_unfair_lock_unlock(&lock);
+}
+
+- (void)setTargetLayer:(CAMetalLayer *)newLayer frameLimit:(unsigned)limit {
     os_unfair_lock_lock(&lock);
     layer = newLayer;
+    frameLimit = limit;
     lastHash = 0;
     lastDrawableSize = CGSizeZero;
+    lastFrameTime = CACurrentMediaTime();
     if (layer && device) {
         dispatch_block_t cfg = ^{
             newLayer.device = self->device;
@@ -95,16 +125,19 @@ static NSString *const kFbShaderSource =
         if (!timer) {
             dispatch_queue_t q = dispatch_queue_create("me.ammaar.windowsios.fbmetal", DISPATCH_QUEUE_SERIAL);
             timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
-            dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 60, 2 * NSEC_PER_MSEC);
             __weak HvFbMetalPresenter *weakSelf = self;
             dispatch_source_set_event_handler(timer, ^{
                 [weakSelf tick];
             });
+            [self updateTimerRate:frameLimit];
             dispatch_resume(timer);
+        } else {
+            [self updateTimerRate:frameLimit];
         }
     } else if (!layer && timer) {
         dispatch_source_cancel(timer);
         timer = nil;
+        timerRate = 0;
     }
     os_unfair_lock_unlock(&lock);
 }
@@ -138,11 +171,13 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
 
         CGSize dsize = curLayer.drawableSize;
         if (dsize.width < 4 || dsize.height < 4) {
+            [self backOffWhenIdle];
             os_unfair_lock_unlock(&lock);
             return;
         }
 
         if (hv_fb_display_lock_frame(fb, &px, &w, &h, &stride, &generation) != 0) {
+            [self backOffWhenIdle];
             os_unfair_lock_unlock(&lock);
             return;
         }
@@ -152,6 +187,7 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
         if (hval == lastHash && lastFrameWasScanout == (generation != 0) &&
             !sizeChanged && fillsDisplay == lastFillsDisplay && texW == w && texH == h) {
             hv_fb_display_unlock_frame(fb);
+            [self backOffWhenIdle];
             os_unfair_lock_unlock(&lock);
             return;
         }
@@ -210,6 +246,8 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
         lastFrameWasScanout = generation != 0;
         lastDrawableSize = dsize;
         lastFillsDisplay = fillsDisplay;
+        lastFrameTime = CACurrentMediaTime();
+        [self updateTimerRate:frameLimit];
         atomic_fetch_add_explicit(&framesPresented, 1, memory_order_relaxed);
         os_unfair_lock_unlock(&lock);
     }
@@ -217,11 +255,11 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
 
 @end
 
-static HvFbMetalPresenter *ensure_presenter(HvFbDisplay *fb) {
+static HvFbMetalPresenter *presenter(HvFbDisplay *fb, BOOL create) {
     if (!fb) return nil;
     pthread_mutex_lock(&fb->mu);
     HvFbMetalPresenter *p = (__bridge HvFbMetalPresenter *)fb->metal;
-    if (!p) {
+    if (!p && create) {
         p = [[HvFbMetalPresenter alloc] initWithDisplay:fb];
         fb->metal = (__bridge_retained void *)p;
     }
@@ -229,16 +267,18 @@ static HvFbMetalPresenter *ensure_presenter(HvFbDisplay *fb) {
     return p;
 }
 
-void hv_fb_metal_set_layer(HvFbDisplay *fb, void *ca_metal_layer) {
-    HvFbMetalPresenter *p = ensure_presenter(fb);
-    if (!p) return;
-    [p setTargetLayer:(__bridge CAMetalLayer *)ca_metal_layer];
+void hv_fb_metal_set_layer(HvFbDisplay *fb, void *ca_metal_layer, unsigned frame_limit) {
+    HvFbMetalPresenter *p = presenter(fb, ca_metal_layer != NULL);
+    [p setTargetLayer:(__bridge CAMetalLayer *)ca_metal_layer frameLimit:frame_limit];
+}
+
+void hv_fb_metal_set_frame_limit(HvFbDisplay *fb, unsigned frame_limit) {
+    [presenter(fb, NO) setFrameLimit:frame_limit];
 }
 
 uint64_t hv_fb_metal_frames(HvFbDisplay *fb) {
-    if (!fb || !fb->metal) return 0;
-    HvFbMetalPresenter *p = (__bridge HvFbMetalPresenter *)fb->metal;
-    return atomic_load_explicit(&p->framesPresented, memory_order_relaxed);
+    HvFbMetalPresenter *p = presenter(fb, NO);
+    return p ? atomic_load_explicit(&p->framesPresented, memory_order_relaxed) : 0;
 }
 
 int hv_fb_save_png(HvFbDisplay *fb, const char *path) {

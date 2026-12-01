@@ -42,3 +42,5 @@ The [iOS dependency build](scripts/build_ios_deps.sh) stages these libraries in 
 ## Binary distribution
 
 For an IPA release, provide the corresponding sources and build scripts for the GPL-covered app, the MPL-covered StikJIT source for the packaged version, and the notices for the bundled dependencies. The app links LGPL libraries statically, so check the applicable LGPL terms for the materials required to relink against modified versions. The repository’s source license does not grant redistribution rights to the Windows installer, a disk image containing Windows, or proprietary guest applications. [GPLv2](LICENSE) · [LGPL 2.1](docs/licenses/GLib.txt) · [Mozilla MPL distribution FAQ](https://www.mozilla.org/MPL/2.0/FAQ/)
+
+For each release, identify the exact app source tag and retain the dependency versions, patches, and build inputs that produced the IPA. To verify relinking, build the dependencies from the matching source, stage the rebuilt GLib or proxy-libintl archive in `ios/deps/lib/`, then build the same app target again. Follow the [build guide](docs/building.md) and distribute the exact source and build materials used for the published binary.
