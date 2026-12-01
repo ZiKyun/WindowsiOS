@@ -54,7 +54,7 @@ static void vm_exit_trampoline(int reason) {
 
 static unsigned display_frame_limit(NSProcessInfoThermalState state, BOOL lowPowerMode) {
     switch (state) {
-        case NSProcessInfoThermalStateNominal: return lowPowerMode ? 30 : 60;
+        case NSProcessInfoThermalStateNominal: return lowPowerMode ? 30 : 120;
         case NSProcessInfoThermalStateFair: return lowPowerMode ? 30 : 45;
         case NSProcessInfoThermalStateSerious: return 30;
         case NSProcessInfoThermalStateCritical: return 15;
