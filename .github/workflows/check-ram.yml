@@ -1,0 +1,19 @@
+
+name: Check RAM Configuration
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Find RAM configuration
+        run: |
+          git grep -n -i -E \
+            '4608|4\.5|ram_mb|ram_mib|guest_ram|memory_size|increased-memory-limit|os_proc_available_memory' \
+            -- ios core host scripts || true
