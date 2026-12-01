@@ -454,7 +454,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     BOOL virtualDisplay = [[NSUserDefaults standardUserDefaults] boolForKey:@"windows.vm.virtualDisplay"];
 
     _configuredRamMB = ramMB;
-    _configuredCPUs = 4;
+    _configuredCPUs = 6;
 
     HvWinVmConfig cfg = {
         .code_fd = codePath.fileSystemRepresentation,
