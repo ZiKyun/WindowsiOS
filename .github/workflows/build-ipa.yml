@@ -32,30 +32,14 @@ jobs:
       - name: Test emulator
         run: make test-core
 
-      - name: Configure unsigned build
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("scripts/build_windowsios_local.sh")
-          s = p.read_text()
-          s = s.replace(
-              "COMPILER_INDEX_STORE_ENABLE=NO build",
-              "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build"
-          )
-          s = s.replace(
-              'codesign --verify --deep --strict "$app"',
-              ':'
-          )
-          p.write_text(s)
-          PY
-
-      - name: Build IPA
+      - name: Build SideStore IPA
         run: |
           export WINDOWSIOS_LOCAL_BUNDLE_ID=com.windowsios.local
-          bash scripts/build_windowsios_local.sh external-vpn
+          bash scripts/build_windowsios_local.sh sidestore
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: WindowsiOS-IPA
-          path: build/WindowsiOSLocal.ipa
+          name: WindowsiOS-SideStore
+          path: build/*-SideStore.ipa
+          if-no-files-found: error
