@@ -84,6 +84,8 @@ static struct sigaction g_prev_sigbus;
 static WinIosDualMapping g_mapping;
 static void *g_guest_ram;
 static uint64_t g_guest_ram_bytes;
+static uint64_t g_phys_mb;
+static const char *g_ram_5gb_result = "Not attempted";
 static atomic_bool g_jit_live;
 static char g_status[256] = "Not initialized";
 
@@ -93,19 +95,25 @@ static void prealloc_ledger_exempt_ram(void) {
     size_t len = sizeof phys_mem;
     sysctlbyname("hw.memsize", &phys_mem, &len, NULL, 0);
     uint64_t phys_mb = phys_mem >> 20;
+    g_phys_mb = phys_mb;
     /* Size Guest RAM to fit comfortably within iOS 36-bit user VA ceiling alongside TXM JIT RX/RW + JIT tables */
     static const uint64_t candidates_mb[] = {5120, 4608, 4096, 3584, 3072, 2560, 2048};
     for (size_t i = 0; i < sizeof(candidates_mb) / sizeof(candidates_mb[0]); i++) {
         uint64_t mb = candidates_mb[i];
-        if (phys_mb > 0 && mb + 2560 > phys_mb) continue;
+        if (phys_mb > 0 && mb + 2560 > phys_mb) {
+            if (mb == 5120) g_ram_5gb_result = "Rejected by memory guard";
+            continue;
+        }
         uint8_t *p = hv_alloc_no_footprint(mb << 20);
         if (p) {
+            if (mb == 5120) g_ram_5gb_result = "Success";
             g_guest_ram = p;
             g_guest_ram_bytes = mb << 20;
             WINIOS_LOG("pre-allocated %llu MiB ledger-exempt Guest RAM at %p",
                        (unsigned long long)mb, (void *)p);
             return;
         }
+        if (mb == 5120) g_ram_5gb_result = "Allocation failed";
     }
     WINIOS_LOG("ledger-exempt Guest RAM pre-allocation unavailable; will fall back at VM start");
 }
@@ -320,8 +328,11 @@ bool winios_jit_acquire(size_t bytes, bool detach_after) {
         g_expecting_jit_trap = false;
     }
 
-    set_status("Live (%zu MiB TXM JIT, %llu MiB RAM)", bytes >> 20,
-               (unsigned long long)(g_guest_ram_bytes >> 20));
+    set_status("Live (%zu MiB TXM JIT, %llu MiB RAM; Physical RAM: %llu MiB; 5GB test: %s)",
+               bytes >> 20,
+               (unsigned long long)(g_guest_ram_bytes >> 20),
+               (unsigned long long)g_phys_mb,
+               g_ram_5gb_result);
     return true;
 }
 
