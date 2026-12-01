@@ -97,7 +97,7 @@ static void prealloc_ledger_exempt_ram(void) {
     uint64_t phys_mb = phys_mem >> 20;
     g_phys_mb = phys_mb;
     /* Size Guest RAM to fit comfortably within iOS 36-bit user VA ceiling alongside TXM JIT RX/RW + JIT tables */
-    static const uint64_t candidates_mb[] = {5120, 4608, 4096, 3584, 3072, 2560, 2048};
+    static const uint64_t candidates_mb[] = {4864, 4608, 4096, 3584, 3072, 2560, 2048};
     for (size_t i = 0; i < sizeof(candidates_mb) / sizeof(candidates_mb[0]); i++) {
         uint64_t mb = candidates_mb[i];
         if (phys_mb > 0 && mb + 2560 > phys_mb) {
