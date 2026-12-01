@@ -125,7 +125,7 @@ void hv_winvm_set_display_layer(void *layer) {
 }
 
 void hv_winvm_set_display_frame_limit(unsigned fps) {
-    if (fps == 0 || fps > 60) return;
+    if (fps == 0 || fps > 120) return;
     os_unfair_lock_lock(&display_lock);
     if (display_frame_limit != fps) {
         display_frame_limit = fps;
